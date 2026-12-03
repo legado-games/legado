@@ -1,0 +1,757 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#090d12">
+<title>Cidade Livre — Legado Games</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#090d12;color:white;font-family:Arial;overflow:hidden;touch-action:none}
+canvas{display:block;width:100vw;height:100dvh}
+.hud{position:fixed;top:14px;left:14px;width:230px;padding:14px;background:#0b111eea;border:1px solid #34404d;border-radius:7px;pointer-events:none}
+.logo{font-size:17px;font-weight:900;letter-spacing:2px;color:#e9ae3b;margin-bottom:12px}
+.info{font-size:12px;color:#b9c3cd;margin:7px 0}
+.info b{color:white}
+.stars{color:#f5bd42;letter-spacing:3px;font-size:18px;margin-top:7px}
+.mission{margin-top:12px;padding:10px;background:#17232d;border-left:3px solid #e9ae3b;font-size:12px}
+.actions{position:fixed;right:14px;top:14px;display:flex;gap:7px}
+button{border:1px solid #53616c;background:#101923;color:white;border-radius:6px;padding:10px 13px;font-weight:bold}
+button:active{background:#e9ae3b;color:#111}
+.help{position:fixed;left:14px;bottom:14px;background:#0b111eea;padding:12px;border:1px solid #34404d;border-radius:6px;font-size:11px;line-height:1.7;color:#c2cbd3;pointer-events:none}
+.mobile{display:none;position:fixed;bottom:14px;right:12px;gap:8px;align-items:end}
+.pad{display:grid;grid-template-columns:repeat(3,48px);gap:5px}
+.pad button{height:46px;padding:0;font-size:19px;background:#101923eF;touch-action:none}
+.pad .empty{visibility:hidden}
+.mobile-actions{display:flex;flex-direction:column;gap:7px}
+.mobile-actions button{width:76px;height:46px;font-size:11px;padding:3px;touch-action:none}
+#notice{position:fixed;top:43%;left:50%;transform:translate(-50%,-50%);background:#101923f2;border:1px solid #e9ae3b;border-radius:8px;padding:20px;text-align:center;display:none;max-width:85%;pointer-events:none}
+#notice h2{color:#e9ae3b;margin-bottom:8px}
+@media(pointer:coarse),(max-width:800px){
+ .mobile{display:flex}
+ .help{display:none}
+ .hud{width:180px;top:8px;left:8px;padding:10px}
+ .logo{font-size:13px;margin-bottom:7px}
+ .info{font-size:10px;margin:5px 0}
+ .actions{top:8px;right:8px}
+ .actions button{font-size:10px;padding:8px}
+}
+@media(max-width:430px){
+ .mobile{transform:scale(.88);transform-origin:bottom right}
+ .hud{width:155px}
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div class="hud">
+ <div class="logo">LEGADO GAMES</div>
+ <div class="info">PERSONAGEM: <b id="character">Morador</b></div>
+ <div class="info">VEÍCULO: <b id="vehicle">A pé</b></div>
+ <div class="info">VELOCIDADE: <b id="speed">0 km/h</b></div>
+ <div class="info">PROCURADO</div>
+ <div class="stars" id="stars">☆☆☆☆☆</div>
+ <div class="mission" id="mission">Explore a cidade. Use E para entrar em um carro.</div>
+</div>
+
+<div class="actions">
+ <button id="restart">Reiniciar</button>
+ <button id="fullscreen">Tela cheia</button>
+</div>
+
+<div class="help">
+ <b>CONTROLES</b><br>
+ WASD / SETAS — Mover<br>
+ E — Entrar ou sair do carro<br>
+ X — Causar confusão fictícia<br>
+ ESPAÇO — Freio de mão
+</div>
+
+<div class="mobile">
+ <div class="pad">
+  <button class="empty"></button>
+  <button data-key="w">▲</button>
+  <button class="empty"></button>
+  <button data-key="a">◀</button>
+  <button data-key="s">▼</button>
+  <button data-key="d">▶</button>
+ </div>
+ <div class="mobile-actions">
+  <button data-key="e">ENTRAR</button>
+  <button data-key="x">AÇÃO</button>
+  <button data-key=" ">FREIO</button>
+ </div>
+</div>
+
+<div id="notice">
+ <h2>MISSÃO CONCLUÍDA</h2>
+ <p>Você explorou a cidade!</p>
+</div>
+
+<script>
+"use strict";
+
+// CONFIGURAÇÃO
+
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+let W=innerWidth,H=innerHeight;
+let dpr=1;
+
+const WORLD=3360;
+const BLOCK=420;
+const ROAD=128;
+
+let camera={x:0,y:0};
+let keys={};
+
+let player={
+ x:64,y:64,
+ angle:0,
+ speed:0,
+ inCar:false,
+ car:null,
+ wanted:0
+};
+
+let cars=[];
+let police=[];
+let pedestrians=[];
+let particles=[];
+
+let lastTime=0;
+let actionCooldown=0;
+let policeTimer=0;
+let gameTime=0;
+
+function resize(){
+ W=innerWidth;
+ H=innerHeight;
+ dpr=Math.min(devicePixelRatio||1,2);
+ canvas.width=Math.round(W*dpr);
+ canvas.height=Math.round(H*dpr);
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+addEventListener("resize",resize);
+resize();
+
+// MAPA
+
+const buildings=[];
+
+function rand(n){
+ let x=Math.sin(n*127.1)*43758.5453;
+ return x-Math.floor(x);
+}
+
+function createCity(){
+ for(let row=0;row<8;row++){
+  for(let col=0;col<8;col++){
+   let seed=row*8+col+1;
+   let ix=15+rand(seed)*35;
+   let iy=15+rand(seed+50)*35;
+
+   buildings.push({
+    x:col*BLOCK+ROAD+18+ix,
+    y:row*BLOCK+ROAD+18+iy,
+    w:BLOCK-ROAD-36-ix*2,
+    h:BLOCK-ROAD-36-iy*2,
+    color:["#303b40","#3c4447","#45494a","#353e43","#4a4d4b"][Math.floor(rand(seed+100)*5)]
+   });
+  }
+ }
+}
+createCity();
+
+// CARROS DA CIDADE
+
+function createCars(){
+ const colors=["#b94d42","#3e83a8","#d2a342","#87918b","#765a9a","#d6d6d0"];
+
+ for(let i=0;i<28;i++){
+  let vertical=i%2===0;
+  let road=Math.floor(i/2)*2;
+  let lane=vertical?road*BLOCK+32:road*BLOCK+32;
+
+  cars.push({
+   x:vertical?lane:rand(i+10)*WORLD,
+   y:vertical?rand(i+20)*WORLD:lane,
+   angle:vertical?Math.PI/2:0,
+   color:colors[i%colors.length],
+   speed:0,
+   occupied:false,
+   type:"Sedan"
+  });
+ }
+}
+createCars();
+
+// PEDESTRES
+
+function createPedestrians(){
+ for(let i=0;i<45;i++){
+  let vertical=i%2===0;
+  pedestrians.push({
+   x:vertical?Math.floor(rand(i+1)*8)*BLOCK+45:rand(i+10)*WORLD,
+   y:vertical?rand(i+20)*WORLD:Math.floor(rand(i+1)*8)*BLOCK+45,
+   angle:rand(i+30)*Math.PI*2,
+   speed:.25+rand(i+40)*.35,
+   color:["#d4a47c","#b9c8d2","#c8b2a0","#d4d0b2","#9aaf9a"][i%5],
+   turn:0
+  });
+ }
+}
+createPedestrians();
+
+// POLÍCIA
+
+function spawnPolice(){
+ if(police.length>=10)return;
+
+ let angle=Math.random()*Math.PI*2;
+ let distance=350+Math.random()*180;
+
+ let x=player.x+Math.cos(angle)*distance;
+ let y=player.y+Math.sin(angle)*distance;
+
+ x=Math.max(30,Math.min(WORLD-30,x));
+ y=Math.max(30,Math.min(WORLD-30,y));
+
+ police.push({
+  x,y,
+  angle:Math.atan2(player.y-y,player.x-x),
+  speed:0,
+  color:"#d8e0e4",
+  siren:Math.random()*10
+ });
+}
+
+// CONTROLES DE TECLADO
+
+addEventListener("keydown",e=>{
+ let k=e.key.toLowerCase();
+ if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k))e.preventDefault();
+
+ if(!keys[k]){
+  if(k==="e")toggleCar();
+  if(k==="x")causeTrouble();
+ }
+ keys[k]=true;
+});
+
+addEventListener("keyup",e=>{
+ keys[e.key.toLowerCase()]=false;
+});
+
+addEventListener("blur",()=>{
+ keys={};
+});
+
+// CONTROLES TOUCH
+
+document.querySelectorAll("[data-key]").forEach(button=>{
+ const key=button.dataset.key;
+
+ function down(e){
+  e.preventDefault();
+  if(!keys[key]){
+   if(key==="e")toggleCar();
+   if(key==="x")causeTrouble();
+  }
+  keys[key]=true;
+  button.setPointerCapture?.(e.pointerId);
+ }
+
+ function up(e){
+  e.preventDefault();
+  keys[key]=false;
+ }
+
+ button.addEventListener("pointerdown",down);
+ button.addEventListener("pointerup",up);
+ button.addEventListener("pointercancel",up);
+ button.addEventListener("lostpointercapture",up);
+});
+
+// COLISÕES
+
+function buildingCollision(x,y,r=10){
+ return buildings.some(b=>
+  x+r>b.x&&x-r<b.x+b.w&&
+  y+r>b.y&&y-r<b.y+b.h
+ );
+}
+
+function moveEntity(entity,nx,ny,r=10){
+ if(!buildingCollision(nx,entity.y,r))entity.x=nx;
+ if(!buildingCollision(entity.x,ny,r))entity.y=ny;
+
+ entity.x=Math.max(10,Math.min(WORLD-10,entity.x));
+ entity.y=Math.max(10,Math.min(WORLD-10,entity.y));
+}
+
+// ENTRAR E SAIR DE CARROS
+
+function toggleCar(){
+ if(player.inCar){
+  let side=player.angle+Math.PI/2;
+  let nx=player.x+Math.cos(side)*35;
+  let ny=player.y+Math.sin(side)*35;
+
+  if(!buildingCollision(nx,ny)){
+   player.inCar=false;
+   player.car.occupied=false;
+   player.x=nx;
+   player.y=ny;
+   player.speed=0;
+   player.car=null;
+   updateHUD();
+  }
+  return;
+ }
+
+ let nearest=null;
+ let distance=55;
+
+ cars.forEach(car=>{
+  if(car.occupied)return;
+  let d=Math.hypot(car.x-player.x,car.y-player.y);
+  if(d<distance){
+   nearest=car;
+   distance=d;
+  }
+ });
+
+ if(nearest){
+  player.inCar=true;
+  player.car=nearest;
+  nearest.occupied=true;
+  player.x=nearest.x;
+  player.y=nearest.y;
+  player.angle=nearest.angle;
+  player.speed=nearest.speed;
+  updateHUD();
+ }
+}
+
+// SISTEMA DE PROCURADO
+
+function causeTrouble(){
+ if(actionCooldown>0)return;
+
+ player.wanted=Math.min(5,player.wanted+1);
+ actionCooldown=1.5;
+
+ updateHUD();
+}
+
+function updateHUD(){
+ document.getElementById("vehicle").textContent=
+ player.inCar?"Sedan":"A pé";
+
+ document.getElementById("stars").textContent=
+ "★".repeat(player.wanted)+"☆".repeat(5-player.wanted);
+
+ document.getElementById("mission").textContent=
+ player.wanted>0?
+ "A polícia está procurando você!":
+ "Explore a cidade. Use E para entrar em um carro.";
+}
+
+// ATUALIZAÇÃO
+
+function update(dt){
+ let step=Math.min(dt,2);
+ gameTime+=step;
+
+ actionCooldown=Math.max(0,actionCooldown-step/60);
+
+ let up=keys.w||keys.arrowup;
+ let down=keys.s||keys.arrowdown;
+ let left=keys.a||keys.arrowleft;
+ let right=keys.d||keys.arrowright;
+ let brake=keys[" "];
+
+ if(player.inCar){
+  let car=player.car;
+
+  if(up)car.speed+=.11*step;
+  if(down)car.speed-=.10*step;
+
+  car.speed*=brake?.91:.986;
+  car.speed=Math.max(-2.2,Math.min(5.5,car.speed));
+
+  if(left)car.angle-=.045*step*Math.sign(car.speed||1);
+  if(right)car.angle+=.045*step*Math.sign(car.speed||1);
+
+  let nx=car.x+Math.cos(car.angle)*car.speed*step;
+  let ny=car.y+Math.sin(car.angle)*car.speed*step;
+
+  if(!buildingCollision(nx,ny,13)){
+   car.x=nx;
+   car.y=ny;
+  }else{
+   car.speed*=-.25;
+  }
+
+  car.x=Math.max(15,Math.min(WORLD-15,car.x));
+  car.y=Math.max(15,Math.min(WORLD-15,car.y));
+
+  player.x=car.x;
+  player.y=car.y;
+  player.angle=car.angle;
+  player.speed=car.speed;
+
+ }else{
+  let dx=(right?1:0)-(left?1:0);
+  let dy=(down?1:0)-(up?1:0);
+
+  if(dx||dy){
+   let length=Math.hypot(dx,dy);
+   dx/=length;
+   dy/=length;
+
+   player.angle=Math.atan2(dy,dx);
+
+   moveEntity(
+    player,
+    player.x+dx*2.4*step,
+    player.y+dy*2.4*step,
+    9
+   );
+  }
+  player.speed=0;
+ }
+
+ // PEDESTRES
+
+ pedestrians.forEach(p=>{
+  p.turn-=step;
+
+  if(p.turn<=0){
+   p.angle+=(Math.random()-.5)*2;
+   p.turn=50+Math.random()*130;
+  }
+
+  let nx=p.x+Math.cos(p.angle)*p.speed*step;
+  let ny=p.y+Math.sin(p.angle)*p.speed*step;
+
+  if(buildingCollision(nx,ny,6)){
+   p.angle+=Math.PI*.7;
+  }else{
+   p.x=nx;
+   p.y=ny;
+  }
+
+  if(Math.random()<.001*step){
+   p.angle+=Math.PI/2;
+  }
+ });
+
+ // POLÍCIA
+
+ if(player.wanted>0){
+  policeTimer+=step;
+
+  if(policeTimer>Math.max(30,170-player.wanted*25)){
+   spawnPolice();
+   policeTimer=0;
+  }
+ }else{
+  policeTimer=0;
+  police=[];
+ }
+
+ police.forEach(cop=>{
+  let targetAngle=Math.atan2(player.y-cop.y,player.x-cop.x);
+
+  let diff=Math.atan2(
+   Math.sin(targetAngle-cop.angle),
+   Math.cos(targetAngle-cop.angle)
+  );
+
+  cop.angle+=Math.max(-.045*step,Math.min(.045*step,diff));
+
+  cop.speed=Math.min(2.3+player.wanted*.45,cop.speed+.035*step);
+
+  let nx=cop.x+Math.cos(cop.angle)*cop.speed*step;
+  let ny=cop.y+Math.sin(cop.angle)*cop.speed*step;
+
+  if(!buildingCollision(nx,ny,13)){
+   cop.x=nx;
+   cop.y=ny;
+  }else{
+   cop.angle+=1.1;
+  }
+
+  // Aproximação da polícia aumenta a pressão.
+  let distance=Math.hypot(cop.x-player.x,cop.y-player.y);
+
+  if(distance<25){
+   player.speed*=.97;
+   if(player.inCar)player.car.speed*=.97;
+  }
+ });
+
+ // CÂMERA
+
+ camera.x=Math.max(0,Math.min(WORLD-W,player.x-W/2));
+ camera.y=Math.max(0,Math.min(WORLD-H,player.y-H/2));
+
+ document.getElementById("speed").textContent=
+ player.inCar?Math.round(Math.abs(player.speed)*18)+" km/h":"A pé";
+}
+
+// DESENHO DO MAPA
+
+function drawRoads(){
+ ctx.fillStyle="#202a25";
+ ctx.fillRect(0,0,WORLD,WORLD);
+
+ ctx.fillStyle="#343b3d";
+
+ for(let i=0;i<WORLD;i+=BLOCK){
+  ctx.fillRect(i,0,ROAD,WORLD);
+  ctx.fillRect(0,i,WORLD,ROAD);
+ }
+
+ ctx.strokeStyle="#77756a";
+ ctx.lineWidth=2;
+ ctx.setLineDash([18,22]);
+
+ for(let i=0;i<WORLD;i+=BLOCK){
+  ctx.beginPath();
+  ctx.moveTo(i+ROAD/2,0);
+  ctx.lineTo(i+ROAD/2,WORLD);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(0,i+ROAD/2);
+  ctx.lineTo(WORLD,i+ROAD/2);
+  ctx.stroke();
+ }
+ ctx.setLineDash([]);
+}
+
+// PRÉDIOS
+
+function drawBuildings(){
+ buildings.forEach(b=>{
+  ctx.fillStyle="#111719";
+  ctx.fillRect(b.x+9,b.y+10,b.w,b.h);
+
+  ctx.fillStyle=b.color;
+  ctx.fillRect(b.x,b.y,b.w,b.h);
+
+  ctx.strokeStyle="#596267";
+  ctx.lineWidth=2;
+  ctx.strokeRect(b.x,b.y,b.w,b.h);
+
+  ctx.fillStyle="rgba(255,255,255,.06)";
+  ctx.fillRect(b.x+12,b.y+12,b.w-24,7);
+
+  ctx.fillStyle="#252d30";
+  ctx.fillRect(b.x+b.w*.3,b.y+b.h*.3,35,25);
+ });
+}
+
+// CARROS
+
+function drawCar(car,isPolice=false){
+ ctx.save();
+ ctx.translate(car.x,car.y);
+ ctx.rotate(car.angle);
+
+ ctx.fillStyle="#090c0d";
+ ctx.fillRect(-17,-13,38,26);
+
+ ctx.fillStyle=isPolice?"#e1e5e6":car.color;
+ ctx.fillRect(-19,-10,40,20);
+
+ ctx.fillStyle="#263b46";
+ ctx.fillRect(-7,-8,16,16);
+
+ ctx.fillStyle="#b7d4df";
+ ctx.fillRect(9,-7,4,14);
+
+ ctx.fillStyle="#fff2ad";
+ ctx.fillRect(19,-7,2,5);
+ ctx.fillRect(19,2,2,5);
+
+ if(isPolice){
+  let flash=Math.floor(gameTime/8)%2;
+
+  ctx.fillStyle=flash?"#e43c45":"#438aff";
+  ctx.fillRect(-3,-11,7,3);
+ }
+
+ ctx.restore();
+}
+
+// PEDESTRES
+
+function drawPedestrian(p){
+ ctx.save();
+ ctx.translate(p.x,p.y);
+ ctx.rotate(p.angle);
+
+ ctx.fillStyle="rgba(0,0,0,.3)";
+ ctx.beginPath();
+ ctx.ellipse(1,3,7,5,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle=p.color;
+ ctx.beginPath();
+ ctx.arc(0,0,5,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#24282b";
+ ctx.fillRect(-2,3,4,5);
+
+ ctx.restore();
+}
+
+// PERSONAGEM
+
+function drawPlayer(){
+ if(player.inCar)return;
+
+ ctx.save();
+ ctx.translate(player.x,player.y);
+ ctx.rotate(player.angle);
+
+ ctx.fillStyle="rgba(0,0,0,.4)";
+ ctx.beginPath();
+ ctx.ellipse(2,5,9,6,0,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#e5b18a";
+ ctx.beginPath();
+ ctx.arc(0,-3,5,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#344f85";
+ ctx.fillRect(-5,1,10,10);
+
+ ctx.fillStyle="#242a32";
+ ctx.fillRect(-5,10,4,5);
+ ctx.fillRect(1,10,4,5);
+
+ ctx.restore();
+}
+
+// MINIMAPA
+
+function drawMinimap(){
+ const size=115;
+ const x=W-size-15;
+ const y=H-size-15;
+ const scale=size/WORLD;
+
+ ctx.fillStyle="#071018dd";
+ ctx.fillRect(x,y,size,size);
+
+ ctx.fillStyle="#56615d";
+ for(let i=0;i<WORLD;i+=BLOCK){
+  ctx.fillRect(x+i*scale,y,ROAD*scale,size);
+  ctx.fillRect(x,y+i*scale,size,ROAD*scale);
+ }
+
+ ctx.fillStyle="#e9ae3b";
+ ctx.beginPath();
+ ctx.arc(x+player.x*scale,y+player.y*scale,3,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#e44d55";
+ police.forEach(c=>{
+  ctx.fillRect(x+c.x*scale-2,y+c.y*scale-2,4,4);
+ });
+
+ ctx.strokeStyle="#9aa6ad";
+ ctx.strokeRect(x,y,size,size);
+}
+
+// RENDERIZAÇÃO
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+
+ ctx.save();
+ ctx.translate(-camera.x,-camera.y);
+
+ drawRoads();
+ drawBuildings();
+
+ cars.forEach(car=>drawCar(car));
+ pedestrians.forEach(drawPedestrian);
+ police.forEach(c=>drawCar(c,true));
+ drawPlayer();
+
+ ctx.restore();
+
+ drawMinimap();
+}
+
+// REINICIAR
+
+function restart(){
+ player.x=64;
+ player.y=64;
+ player.angle=0;
+ player.speed=0;
+ player.inCar=false;
+ player.car=null;
+ player.wanted=0;
+
+ cars.forEach(c=>c.occupied=false);
+
+ police=[];
+ policeTimer=0;
+ actionCooldown=0;
+ gameTime=0;
+
+ keys={};
+
+ updateHUD();
+}
+
+// TELA CHEIA
+
+document.getElementById("restart").onclick=restart;
+
+document.getElementById("fullscreen").onclick=async()=>{
+ try{
+  if(!document.fullscreenElement){
+   await document.documentElement.requestFullscreen();
+  }else{
+   await document.exitFullscreen();
+  }
+ }catch(e){
+  console.log("Tela cheia indisponível.");
+ }
+};
+
+// LOOP
+
+function loop(time){
+ let dt=lastTime?Math.min((time-lastTime)/16.67,2):1;
+ lastTime=time;
+
+ update(dt);
+ draw();
+
+ requestAnimationFrame(loop);
+}
+
+updateHUD();
+requestAnimationFrame(loop);
+
+</script>
+</body>
+</html>
