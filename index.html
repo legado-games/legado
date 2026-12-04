@@ -9,68 +9,23 @@
 
 <style>
 *{box-sizing:border-box}
-body{
- margin:0;background:#080b10;color:#fff;
- font-family:Arial,sans-serif;overflow:hidden
-}
-#game{
- display:block;width:100vw;height:100vh;
- background:#202b29
-}
-#hud{
- position:fixed;top:14px;left:14px;z-index:5;
- display:flex;gap:9px;flex-wrap:wrap
-}
-.panel{
- background:#101720ed;border:1px solid #34434b;
- border-radius:7px;padding:10px 13px;font-size:13px
-}
-.brand{
- color:#7dbaff;font-weight:900;letter-spacing:2px
-}
+body{margin:0;background:#080b10;color:#fff;font-family:Arial,sans-serif;overflow:hidden}
+#game{display:block;width:100vw;height:100vh;background:#303b38}
+#hud{position:fixed;top:14px;left:14px;z-index:5;display:flex;gap:9px;flex-wrap:wrap}
+.panel{background:#101720ed;border:1px solid #34434b;border-radius:7px;padding:10px 13px;font-size:13px}
+.brand{color:#7dbaff;font-weight:900;letter-spacing:2px}
 #wanted{color:#ff5656;font-weight:bold;letter-spacing:3px}
-#help{
- position:fixed;bottom:12px;left:12px;z-index:5;
- background:#101720dd;padding:10px;border-radius:8px;
- font-size:12px;line-height:1.7
-}
-#mission{
- position:fixed;inset:0;display:none;
- align-items:center;justify-content:center;
- background:#080b10e8;z-index:20;text-align:center
-}
-#mission .box{
- background:#151c25;border:1px solid #e44b4b;
- border-radius:12px;padding:35px;max-width:90%
-}
-#mission h1{
- color:#ff5555;font-size:clamp(28px,6vw,55px);
- margin:0 0 12px
-}
-button{
- background:#2879d7;color:white;border:0;
- border-radius:6px;padding:12px 20px;
- font-weight:bold;cursor:pointer
-}
-#mobile{
- position:fixed;right:15px;bottom:15px;z-index:8;
- display:none;gap:8px;align-items:end
-}
-.pad{
- display:grid;grid-template-columns:repeat(3,48px);
- grid-template-rows:repeat(3,48px);gap:4px
-}
-.mobilebtn{
- background:#172331dd;border:1px solid #627587;
- color:white;border-radius:8px;font-size:18px;
- touch-action:none
-}
+#help{position:fixed;bottom:12px;left:12px;z-index:5;background:#101720dd;padding:10px;border-radius:8px;font-size:12px;line-height:1.7}
+#mission{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#080b10e8;z-index:20;text-align:center}
+#mission .box{background:#151c25;border:1px solid #e44b4b;border-radius:12px;padding:35px;max-width:90%}
+#mission h1{color:#ff5555;font-size:clamp(28px,6vw,55px);margin:12px 0}
+button{background:#2879d7;color:white;border:0;border-radius:6px;padding:12px 20px;font-weight:bold;cursor:pointer}
+#mobile{position:fixed;right:15px;bottom:15px;z-index:8;display:none;gap:8px;align-items:end}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:4px}
+.mobilebtn{background:#172331dd;border:1px solid #627587;color:white;border-radius:8px;font-size:18px;touch-action:none}
 .actions{display:flex;flex-direction:column;gap:7px}
 .actions button{width:75px;height:43px;padding:4px}
-@media(max-width:800px){
- #mobile{display:flex}
- #help{font-size:10px;max-width:185px}
-}
+@media(max-width:800px){#mobile{display:flex}#help{font-size:10px;max-width:185px}}
 </style>
 </head>
 
@@ -91,20 +46,15 @@ button{
  E — entrar ou sair do carro<br>
  X — aumentar procurado<br>
  F — tela cheia<br>
- ESC — sair do veículo
+ SHIFT — acelerar
 </div>
 
 <div id="mobile">
  <div class="pad">
-  <span></span>
-  <button class="mobilebtn" data-key="ArrowUp">▲</button>
-  <span></span>
-  <button class="mobilebtn" data-key="ArrowLeft">◀</button>
-  <span></span>
+  <span></span><button class="mobilebtn" data-key="ArrowUp">▲</button><span></span>
+  <button class="mobilebtn" data-key="ArrowLeft">◀</button><span></span>
   <button class="mobilebtn" data-key="ArrowRight">▶</button>
-  <span></span>
-  <button class="mobilebtn" data-key="ArrowDown">▼</button>
-  <span></span>
+  <span></span><button class="mobilebtn" data-key="ArrowDown">▼</button><span></span>
  </div>
  <div class="actions">
   <button class="mobilebtn" data-action="enter">ENTRAR</button>
@@ -129,6 +79,7 @@ const ctx=canvas.getContext("2d");
 
 const WORLD=3360;
 const TILE=480;
+const ROAD=100;
 
 let W=innerWidth,H=innerHeight,dpr=1;
 let camera={x:0,y:0};
@@ -143,6 +94,7 @@ let police=[];
 let buildings=[];
 let trees=[];
 let actionCooldown=0;
+let walkTime=0;
 
 function resize(){
  dpr=Math.min(devicePixelRatio||1,2);
@@ -168,68 +120,81 @@ function makeWorld(){
  pedestrians=[];
  police=[];
 
+ // Cidade com quarteirões, calçadas e prédios.
  for(let x=0;x<WORLD;x+=TILE){
   for(let y=0;y<WORLD;y+=TILE){
-   const bx=x+75;
-   const by=y+75;
+
+   const bx=x+ROAD+35;
+   const by=y+ROAD+35;
+   const bw=TILE-ROAD-75;
+   const bh=TILE-ROAD-75;
 
    buildings.push({
     x:bx,y:by,
-    w:rand(210,315),
-    h:rand(210,315),
-    color:["#59616a","#72736c","#535d61","#77766e","#4d5c63"][Math.floor(rand(0,5))],
-    roof:["#39434a","#4a4c4b","#3c4548"][Math.floor(rand(0,3))]
+    w:bw,
+    h:bh,
+    color:["#777c7c","#8a8174","#66777b","#777b70","#69747b"][Math.floor(rand(0,5))],
+    roof:["#424c50","#55514a","#3e4c50"][Math.floor(rand(0,3))],
+    floors:Math.floor(rand(2,5))
    });
 
-   for(let i=0;i<4;i++){
-    trees.push({
-     x:x+rand(25,440),
-     y:y+rand(25,440),
-     r:rand(8,15)
-    });
-   }
+   // Árvores nas calçadas.
+   trees.push({x:x+22,y:y+125,r:rand(10,15)});
+   trees.push({x:x+TILE-22,y:y+350,r:rand(10,15)});
   }
  }
 
  const colors=[
-  "#b9c2c7","#bd3838","#2779aa",
-  "#d3b54d","#272d33","#e4e4e4","#38734e"
+  "#c4cbd0","#bd3838","#2779aa",
+  "#d3b54d","#272d33","#e4e4e4",
+  "#38734e","#a16b43"
  ];
 
+ // Veículos distribuídos pelas ruas, sem bloquear o nascimento.
  for(let i=0;i<28;i++){
-  let vertical=Math.random()>.5;
+  const vertical=Math.random()>.5;
   let x,y;
 
   if(vertical){
-   x=Math.floor(rand(0,7))*TILE+rand(18,55);
-   y=rand(0,WORLD);
+   const roadX=Math.floor(rand(0,7))*TILE+ROAD/2;
+   x=roadX+rand(-20,20);
+   y=rand(150,WORLD-150);
   }else{
-   x=rand(0,WORLD);
-   y=Math.floor(rand(0,7))*TILE+rand(18,55);
+   const roadY=Math.floor(rand(0,7))*TILE+ROAD/2;
+   x=rand(150,WORLD-150);
+   y=roadY+rand(-20,20);
   }
 
   cars.push({
    x,y,
-   w:vertical?25:42,
-   h:vertical?42:25,
+   w:vertical?25:43,
+   h:vertical?43:25,
    angle:vertical?Math.PI/2:0,
    color:colors[i%colors.length],
-   type:"civil",
    occupied:false,
    speed:0
   });
  }
 
+ // NPCs caminhando nas calçadas.
  for(let i=0;i<45;i++){
   pedestrians.push({
    x:rand(30,WORLD-30),
    y:rand(30,WORLD-30),
    angle:rand(0,Math.PI*2),
-   speed:rand(0.25,0.65),
+   speed:rand(.25,.55),
    color:["#d9b18b","#d1d8dc","#7da1c5","#d6bd72","#8cae8b"][i%5],
-   turn:rand(30,180)
+   shirt:["#334f79","#8c4c45","#4e7656","#a28b55","#555b68"][i%5],
+   turn:rand(30,180),
+   phase:rand(0,6)
   });
  }
+}
+
+function isRoad(x,y){
+ const modX=((x%TILE)+TILE)%TILE;
+ const modY=((y%TILE)+TILE)%TILE;
+ return modX<ROAD||modX>TILE-ROAD||modY<ROAD||modY>TILE-ROAD;
 }
 
 function rectCircleCollision(cx,cy,r,rect){
@@ -260,13 +225,70 @@ function blocked(x,y,r,ignoreCar=null){
 }
 
 function moveWithCollision(obj,dx,dy,r,ignoreCar=null){
- if(!blocked(obj.x+dx,obj.y,r,ignoreCar)){
-  obj.x+=dx;
+ if(!blocked(obj.x+dx,obj.y,r,ignoreCar))obj.x+=dx;
+ if(!blocked(obj.x,obj.y+dy,r,ignoreCar))obj.y+=dy;
+}
+
+function findSpawn(){
+ // O ponto inicial fica no cruzamento central.
+ // Procura um espaço livre na rua caso exista algum carro próximo.
+ const candidates=[
+  {x:WORLD/2,y:WORLD/2},
+  {x:WORLD/2-ROAD/2,y:WORLD/2-ROAD/2},
+  {x:WORLD/2+ROAD/2,y:WORLD/2-ROAD/2},
+  {x:WORLD/2-ROAD/2,y:WORLD/2+ROAD/2},
+  {x:WORLD/2+ROAD/2,y:WORLD/2+ROAD/2}
+ ];
+
+ for(const p of candidates){
+  if(isRoad(p.x,p.y)&&!blocked(p.x,p.y,18)){
+   return p;
+  }
  }
 
- if(!blocked(obj.x,obj.y+dy,r,ignoreCar)){
-  obj.y+=dy;
+ // Alternativa: procurar outro cruzamento vazio.
+ for(let radius=1;radius<7;radius++){
+  for(let i=-radius;i<=radius;i++){
+   const candidates2=[
+    {x:WORLD/2+i*TILE,y:WORLD/2-radius*TILE},
+    {x:WORLD/2+i*TILE,y:WORLD/2+radius*TILE},
+    {x:WORLD/2-radius*TILE,y:WORLD/2+i*TILE},
+    {x:WORLD/2+radius*TILE,y:WORLD/2+i*TILE}
+   ];
+
+   for(const p of candidates2){
+    if(p.x>30&&p.y>30&&p.x<WORLD-30&&p.y<WORLD-30&&
+       isRoad(p.x,p.y)&&!blocked(p.x,p.y,18)){
+     return p;
+    }
+   }
+  }
  }
+
+ return {x:WORLD/2-ROAD/2,y:WORLD/2-ROAD/2};
+}
+
+function restartGame(){
+ gameOver=false;
+ wanted=0;
+ police=[];
+ actionCooldown=0;
+ walkTime=0;
+
+ const spawn=findSpawn();
+
+ player={
+  x:spawn.x,
+  y:spawn.y,
+  angle:0,
+  speed:0,
+  inCar:false,
+  car:null,
+  radius:10
+ };
+
+ document.getElementById("mission").style.display="none";
+ updateHud();
 }
 
 function enterVehicle(){
@@ -274,8 +296,8 @@ function enterVehicle(){
 
  if(player.inCar){
   const c=player.car;
-  const sideX=Math.cos(c.angle+Math.PI/2)*35;
-  const sideY=Math.sin(c.angle+Math.PI/2)*35;
+  const sideX=Math.cos(c.angle+Math.PI/2)*38;
+  const sideY=Math.sin(c.angle+Math.PI/2)*38;
   const ex=c.x+sideX;
   const ey=c.y+sideY;
 
@@ -294,6 +316,7 @@ function enterVehicle(){
 
  for(const c of cars){
   const d=distance(player,c);
+
   if(d<best&&!c.occupied){
    best=d;
    nearest=c;
@@ -349,9 +372,9 @@ function updatePolice(dt){
   const target=Math.atan2(dy,dx);
 
   let diff=((target-p.angle+Math.PI*3)%(Math.PI*2))-Math.PI;
-
   p.angle+=clamp(diff,-2.5*dt,2.5*dt);
-  p.speed=player.inCar?2.0:1.45;
+
+  p.speed=player.inCar?2:1.45;
 
   const nx=p.x+Math.cos(p.angle)*p.speed*dt;
   const ny=p.y+Math.sin(p.angle)*p.speed*dt;
@@ -361,18 +384,11 @@ function updatePolice(dt){
    p.y=ny;
   }else{
    p.angle+=rand(-1.2,1.2);
-   const tx=p.x+Math.cos(p.angle)*p.speed*dt*.4;
-   const ty=p.y+Math.sin(p.angle)*p.speed*dt*.4;
-
-   if(!blocked(tx,ty,13)){
-    p.x=tx;
-    p.y=ty;
-   }
   }
 
   p.flash+=dt;
 
-  const hitDistance=player.inCar?34:20;
+  const hitDistance=player.inCar?36:20;
 
   if(d<hitDistance){
    if(player.inCar){
@@ -422,9 +438,7 @@ function update(dt){
 
   const dx=Math.cos(c.angle)*c.speed*dt;
   const dy=Math.sin(c.angle)*c.speed*dt;
-
-  const oldX=c.x;
-  const oldY=c.y;
+  const oldX=c.x,oldY=c.y;
 
   moveWithCollision(c,dx,dy,18,c);
 
@@ -439,11 +453,13 @@ function update(dt){
 
   if(mx||my){
    player.angle=Math.atan2(my,mx);
+   walkTime+=dt*.22;
   }
 
   moveWithCollision(player,mx*speed,my*speed,player.radius);
  }
 
+ // NPCs andando.
  for(const p of pedestrians){
   p.turn-=dt;
 
@@ -461,6 +477,8 @@ function update(dt){
   }else{
    p.angle+=Math.PI*rand(.5,1.5);
   }
+
+  p.phase+=dt*.15;
  }
 
  updatePolice(dt);
@@ -478,75 +496,125 @@ function updateHud(){
 }
 
 function drawRoads(){
- ctx.fillStyle="#343c3e";
+ ctx.fillStyle="#4a514d";
  ctx.fillRect(0,0,WORLD,WORLD);
 
- ctx.fillStyle="#626768";
+ // Ruas horizontais e verticais.
+ ctx.fillStyle="#30383a";
 
  for(let x=0;x<WORLD;x+=TILE){
-  ctx.fillRect(x,0,65,WORLD);
-  ctx.fillRect(x+TILE-65,0,65,WORLD);
+  ctx.fillRect(x,0,ROAD,WORLD);
  }
 
  for(let y=0;y<WORLD;y+=TILE){
-  ctx.fillRect(0,y,WORLD,65);
-  ctx.fillRect(0,y+TILE-65,WORLD,65);
+  ctx.fillRect(0,y,WORLD,ROAD);
  }
 
- ctx.strokeStyle="#b5ad77";
- ctx.lineWidth=2;
- ctx.setLineDash([22,22]);
+ // Calçadas.
+ ctx.fillStyle="#777d78";
 
- for(let x=32;x<WORLD;x+=TILE){
+ for(let x=0;x<WORLD;x+=TILE){
+  ctx.fillRect(x+ROAD,0,16,WORLD);
+ }
+
+ for(let y=0;y<WORLD;y+=TILE){
+  ctx.fillRect(0,y+ROAD,WORLD,16);
+ }
+
+ // Linhas das pistas.
+ ctx.strokeStyle="#c7b77a";
+ ctx.lineWidth=2;
+ ctx.setLineDash([20,20]);
+
+ for(let x=0;x<WORLD;x+=TILE){
   ctx.beginPath();
-  ctx.moveTo(x,0);
-  ctx.lineTo(x,WORLD);
+  ctx.moveTo(x+ROAD/2,0);
+  ctx.lineTo(x+ROAD/2,WORLD);
   ctx.stroke();
  }
 
- for(let y=32;y<WORLD;y+=TILE){
+ for(let y=0;y<WORLD;y+=TILE){
   ctx.beginPath();
-  ctx.moveTo(0,y);
-  ctx.lineTo(WORLD,y);
+  ctx.moveTo(0,y+ROAD/2);
+  ctx.lineTo(WORLD,y+ROAD/2);
   ctx.stroke();
  }
 
  ctx.setLineDash([]);
+
+ // Faixas de pedestres.
+ ctx.fillStyle="#d1d4d0";
+
+ for(let x=0;x<WORLD;x+=TILE){
+  for(let y=0;y<WORLD;y+=TILE){
+   for(let i=0;i<5;i++){
+    ctx.fillRect(x+ROAD+4+i*7,y+ROAD/2-18,4,36);
+    ctx.fillRect(x+ROAD/2-18,y+ROAD+4+i*7,36,4);
+   }
+  }
+ }
 }
 
 function drawBuildings(){
  for(const b of buildings){
-  ctx.fillStyle="#171d20";
-  ctx.fillRect(b.x+8,b.y+10,b.w,b.h);
+  // Sombra.
+  ctx.fillStyle="#202628";
+  ctx.fillRect(b.x+9,b.y+12,b.w,b.h);
 
+  // Parede.
   ctx.fillStyle=b.color;
   ctx.fillRect(b.x,b.y,b.w,b.h);
 
+  // Telhado.
   ctx.fillStyle=b.roof;
-  ctx.fillRect(b.x+10,b.y+10,b.w-20,b.h-20);
+  ctx.fillRect(b.x+8,b.y+8,b.w-16,b.h-16);
 
-  ctx.fillStyle="#899194";
+  // Linhas de telhado.
+  ctx.strokeStyle="#697276";
+  ctx.lineWidth=2;
 
-  for(let x=b.x+25;x<b.x+b.w-15;x+=35){
-   ctx.fillRect(x,b.y+18,15,7);
-   ctx.fillRect(x,b.y+b.h-25,15,7);
+  for(let i=1;i<b.floors;i++){
+   const yy=b.y+20+i*(b.h-40)/b.floors;
+   ctx.beginPath();
+   ctx.moveTo(b.x+15,yy);
+   ctx.lineTo(b.x+b.w-15,yy);
+   ctx.stroke();
   }
 
-  ctx.fillStyle="#303b40";
-  ctx.fillRect(b.x+b.w/2-12,b.y+b.h/2-12,24,24);
+  // Janelas.
+  for(let x=b.x+22;x<b.x+b.w-15;x+=38){
+   for(let y=b.y+22;y<b.y+b.h-15;y+=38){
+    ctx.fillStyle="#a6c1c5";
+    ctx.fillRect(x,y,15,12);
+    ctx.fillStyle="#35464b";
+    ctx.fillRect(x+6,y,2,12);
+   }
+  }
+
+  // Porta.
+  ctx.fillStyle="#333c3d";
+  ctx.fillRect(b.x+b.w/2-12,b.y+b.h-28,24,28);
  }
 }
 
 function drawTrees(){
  for(const t of trees){
-  ctx.fillStyle="#26352b";
+  ctx.fillStyle="#34312a";
+  ctx.fillRect(t.x-3,t.y,6,12);
+
+  ctx.fillStyle="#24462f";
   ctx.beginPath();
   ctx.arc(t.x,t.y,t.r+3,0,Math.PI*2);
   ctx.fill();
 
-  ctx.fillStyle="#49744c";
+  ctx.fillStyle="#43804a";
   ctx.beginPath();
   ctx.arc(t.x,t.y,t.r,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle="#60965b";
+  ctx.beginPath();
+  ctx.arc(t.x-4,t.y-4,t.r*.45,0,Math.PI*2);
   ctx.fill();
  }
 }
@@ -556,46 +624,102 @@ function drawCar(c,isPolice=false){
  ctx.translate(c.x,c.y);
  ctx.rotate(c.angle);
 
- ctx.fillStyle="#111";
- ctx.fillRect(-c.w/2-2,-c.h/2-2,c.w+4,c.h+4);
+ // Sombra.
+ ctx.fillStyle="#171a1b";
+ ctx.fillRect(-c.w/2-3,-c.h/2-3,c.w+6,c.h+6);
 
- ctx.fillStyle=isPolice?"#e7e9ec":c.color;
+ // Carroceria.
+ ctx.fillStyle=isPolice?"#eeeeee":c.color;
  ctx.fillRect(-c.w/2,-c.h/2,c.w,c.h);
 
- ctx.fillStyle="#263c4a";
- ctx.fillRect(-c.w*.12,-c.h/2+3,c.w*.25,c.h-6);
+ // Teto.
+ ctx.fillStyle=isPolice?"#28384b":"#34454b";
+ ctx.fillRect(-c.w*.13,-c.h/2+3,c.w*.28,c.h-6);
 
- ctx.fillStyle="#a9d7e9";
- ctx.fillRect(c.w/2-10,-c.h/2+3,6,c.h-6);
+ // Vidros.
+ ctx.fillStyle="#9fc5d4";
+ ctx.fillRect(-c.w*.08,-c.h/2+4,c.w*.17,c.h-8);
+
+ // Faróis.
+ ctx.fillStyle="#fff2bb";
+ ctx.fillRect(c.w/2-4,-c.h/2+2,4,5);
+ ctx.fillRect(c.w/2-4,c.h/2-7,4,5);
 
  if(isPolice){
   ctx.fillStyle="#20252c";
-  ctx.fillRect(-c.w/2,-c.h/2,c.w*.38,c.h);
+  ctx.fillRect(-c.w/2,-c.h/2,c.w*.35,c.h);
 
   ctx.fillStyle=Math.floor(performance.now()/180)%2?"#ff2929":"#258cff";
-  ctx.fillRect(-5,-c.h/2-4,10,5);
+  ctx.fillRect(-5,-c.h/2-5,10,5);
  }
 
  ctx.restore();
 }
 
-function drawPerson(p,isPlayer=false){
+function drawCharacter(p,isPlayer=false){
  ctx.save();
  ctx.translate(p.x,p.y);
  ctx.rotate(p.angle);
 
- ctx.fillStyle="#111a";
+ const phase=isPlayer?walkTime:(p.phase||0);
+ const leg=Math.sin(phase)*3;
+
+ // Sombra.
+ ctx.fillStyle="#10151288";
  ctx.beginPath();
- ctx.ellipse(0,7,7,4,0,0,Math.PI*2);
+ ctx.ellipse(0,8,10,5,0,0,Math.PI*2);
  ctx.fill();
 
- ctx.fillStyle=isPlayer?"#e7e7e7":p.color;
+ // Pernas.
+ ctx.strokeStyle="#252b31";
+ ctx.lineWidth=4;
+ ctx.lineCap="round";
+
  ctx.beginPath();
- ctx.arc(0,0,isPlayer?9:7,0,Math.PI*2);
+ ctx.moveTo(-3,2);
+ ctx.lineTo(-4+leg,10);
+ ctx.stroke();
+
+ ctx.beginPath();
+ ctx.moveTo(3,2);
+ ctx.lineTo(4-leg,10);
+ ctx.stroke();
+
+ // Corpo e roupa.
+ ctx.fillStyle=isPlayer?"#2367a8":p.shirt;
+ ctx.beginPath();
+ ctx.roundRect(-7,-7,14,14,4);
  ctx.fill();
 
- ctx.fillStyle=isPlayer?"#287bd1":"#30343b";
- ctx.fillRect(3,-3,7,6);
+ // Braços.
+ ctx.strokeStyle=isPlayer?"#d8b18d":"#d0aa8a";
+ ctx.lineWidth=3;
+
+ ctx.beginPath();
+ ctx.moveTo(-6,-3);
+ ctx.lineTo(-10,3+leg*.3);
+ ctx.stroke();
+
+ ctx.beginPath();
+ ctx.moveTo(6,-3);
+ ctx.lineTo(10,3-leg*.3);
+ ctx.stroke();
+
+ // Cabeça.
+ ctx.fillStyle=isPlayer?"#d9ad88":p.color;
+ ctx.beginPath();
+ ctx.arc(0,-10,6,0,Math.PI*2);
+ ctx.fill();
+
+ // Cabelo.
+ ctx.fillStyle=isPlayer?"#29221d":"#39312a";
+ ctx.beginPath();
+ ctx.arc(0,-12,6,Math.PI,Math.PI*2);
+ ctx.fill();
+
+ // Detalhe da direção.
+ ctx.fillStyle="#ffffff";
+ ctx.fillRect(2,-12,2,2);
 
  ctx.restore();
 }
@@ -607,17 +731,17 @@ function drawMinimap(){
  const y=H-size-pad;
  const scale=size/WORLD;
 
- ctx.fillStyle="#101820dd";
+ ctx.fillStyle="#101820ee";
  ctx.fillRect(x,y,size,size);
 
  ctx.strokeStyle="#aab6c2";
  ctx.strokeRect(x,y,size,size);
 
- ctx.fillStyle="#687276";
+ ctx.fillStyle="#59635e";
 
  for(let i=0;i<WORLD;i+=TILE){
-  ctx.fillRect(x+i*scale,y,65*scale,size);
-  ctx.fillRect(x,y+i*scale,size,65*scale);
+  ctx.fillRect(x+i*scale,y,ROAD*scale,size);
+  ctx.fillRect(x,y+i*scale,size,ROAD*scale);
  }
 
  ctx.fillStyle="#e8e8e8";
@@ -651,21 +775,22 @@ function render(){
  drawTrees();
  drawBuildings();
 
- for(const c of cars)drawCar(c);
- for(const p of pedestrians)drawPerson(p);
+ for(const c of cars){
+  drawCar(c);
+ }
+
+ for(const p of pedestrians){
+  drawCharacter(p);
+ }
 
  for(const p of police){
   drawCar({
-   x:p.x,
-   y:p.y,
-   w:43,
-   h:25,
-   angle:p.angle
+   x:p.x,y:p.y,w:43,h:25,angle:p.angle
   },true);
  }
 
  if(!player.inCar){
-  drawPerson(player,true);
+  drawCharacter(player,true);
  }
 
  ctx.restore();
@@ -681,8 +806,6 @@ function loop(time){
 
  requestAnimationFrame(loop);
 }
-
-requestAnimationFrame(loop);
 
 addEventListener("keydown",e=>{
  keys[e.key]=true;
@@ -747,28 +870,10 @@ document.querySelector('[data-action="wanted"]').addEventListener(
  }
 );
 
-function restartGame(){
- gameOver=false;
- wanted=0;
- police=[];
- actionCooldown=0;
-
- player={
-  x:WORLD/2,
-  y:WORLD/2,
-  angle:0,
-  speed:0,
-  inCar:false,
-  car:null,
-  radius:10
- };
-
- document.getElementById("mission").style.display="none";
- updateHud();
-}
-
+// Inicia o mundo e posiciona o personagem em uma rua livre.
 makeWorld();
 restartGame();
+requestAnimationFrame(loop);
 
 </script>
 </body>
